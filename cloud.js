@@ -46,10 +46,67 @@ finally{deleting=false;$('delete-form').querySelector('button[type=submit]').dis
 async function open(name){if(loaded)return;name=normalized(name);if(name.length<2||name.length>80){status('기록방 이름은 2~80자로 입력하세요.');return;}$('cloud-form').querySelector('button').disabled=true;try{roomKey=await hash(name);status('기록방 불러오는 중…');const {data,error}=await client.rpc('read_shared_planner',{p_key:roomKey});if(error)throw error;let payload=data?validate(data.payload):Object.fromEntries(keys.map(k=>[k,null]));revision=data?data.revision:0;
 if(data?.cleared)localStorage.removeItem('room-cache-'+roomKey);
 const local=localStorage.getItem('room-cache-'+roomKey);if(local){const cached=validate(JSON.parse(local));if(JSON.stringify(cached)!==JSON.stringify(payload)&&confirm('이 기기에 클라우드와 다른 기록이 있습니다. 로컬 기록을 먼저 열어 백업할까요? 취소하면 클라우드 기록을 불러옵니다.')){payload=cached;blocked=true;$('cloud-reload').hidden=false;}}
-for(const k of keys){if(payload[k]===null)localStorage.removeItem(k);else rawSet.call(localStorage,k,payload[k]);}localStorage.removeItem('myplan-data-v1');rawSet.call(localStorage,'myplan-room-name',name);{const tr=$('title-room');if(tr){tr.textContent=name;tr.title='기록방: '+name;tr.hidden=false;}}window.MyRooms&&window.MyRooms.remember(name);
-document.body.classList.add('auth-ready');await script('script.js');await script('meal.js');await script('ledger.js');await script('presets.js');await script('page-actions.js');loaded=true;const hf=document.getElementById('habit-frame');if(hf)hf.src='habits.html?v=23fix';const rf=document.getElementById('routine-frame');if(rf)rf.src='routine.html?v=donelast1';cache();window.dispatchEvent(new Event('resize'));$('cloud-form').hidden=true;$('cloud-logout').hidden=false;$('cloud-delete').hidden=false;status(name+(blocked?' · 로컬 복구 모드. 백업 후 최신 기록을 불러오세요.':' · 연결됨.'+(name.length<8?' (이름이 짧아 남이 짐작하기 쉬워요. 긴 이름의 새 방으로 옮기는 걸 권해요.)':'')));if((!data||window.myPlanSeeded||window.myPlanScheduleCleaned)&&!blocked){dirty=true;save();}if(!blocked)runLinkImport();
+for(const k of keys){if(payload[k]===null)localStorage.removeItem(k);else rawSet.call(localStorage,k,payload[k]);}localStorage.removeItem('myplan-data-v1');rawSet.call(localStorage,'myplan-room-name',name);{const tr=$('title-room');if(tr){tr.textContent=name;tr.title='기록방: '+name;tr.hidden=false;}}window.MyRooms&&window.MyRooms.remember(name);tabAdd(name);
+document.body.classList.add('auth-ready');await script('script.js');await script('meal.js');await script('ledger.js');await script('presets.js');await script('page-actions.js');loaded=true;renderTabs();const hf=document.getElementById('habit-frame');if(hf)hf.src='habits.html?v=23fix';const rf=document.getElementById('routine-frame');if(rf)rf.src='routine.html?v=donelast1';cache();window.dispatchEvent(new Event('resize'));$('cloud-form').hidden=true;$('cloud-logout').hidden=false;$('cloud-delete').hidden=false;status(name+(blocked?' · 로컬 복구 모드. 백업 후 최신 기록을 불러오세요.':' · 연결됨.'+(name.length<8?' (이름이 짧아 남이 짐작하기 쉬워요. 긴 이름의 새 방으로 옮기는 걸 권해요.)':'')));if((!data||window.myPlanSeeded||window.myPlanScheduleCleaned)&&!blocked){dirty=true;save();}if(!blocked)runLinkImport();
 }catch(e){if(!loaded)document.body.classList.remove('auth-ready');status('열기 실패: '+reason(e));}finally{$('cloud-form').querySelector('button').disabled=false;}}
 $('cloud-form').onsubmit=e=>{e.preventDefault();if(client)open($('room-name').value);};
 try{if(!SUPABASE_URL||!SUPABASE_KEY||SUPABASE_URL.includes('YOUR_PROJECT'))throw Error('먼저 supabase-config.js를 설정하세요. 시작안내.txt를 참고하세요.');if(location.protocol==='file:')throw Error('다운로드한 HTML이 아니라 GitHub Pages의 https 사이트 주소로 열어주세요.');client=createClient(SUPABASE_URL,SUPABASE_KEY);status('연결 준비 완료 · 기록방 이름을 2자 이상 입력하세요.');const name=linkImport?.room||localStorage.getItem('myplan-room-name');if(name){$('room-name').value=name;open(name);}else if(linkImport)status('기록방을 열면 링크의 계획을 불러와요.');}catch(e){status(e.message);}
 
+
+/* ---------- 기록방 탭: 연 기록방들을 브라우저 탭처럼 + 기록방 전체 복제 ---------- */
+const TABS='myplan-open-tabs';
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function tabsGet(){try{const a=JSON.parse(localStorage.getItem(TABS)||'[]');return Array.isArray(a)?a.filter(x=>typeof x==='string').slice(0,20):[];}catch{return [];}}
+function tabsSet(a){try{rawSet.call(localStorage,TABS,JSON.stringify(a));}catch{}}
+function curRoom(){return loaded?localStorage.getItem('myplan-room-name')||'':'';}
+function tabAdd(n){const a=tabsGet();if(!a.includes(n)){a.push(n);tabsSet(a);}renderTabs();}
+function tabDrop(n){tabsSet(tabsGet().filter(x=>x!==n));renderTabs();}
+function renderTabs(){
+ const bar=$('room-tabs');if(!bar)return;const a=tabsGet(),cur=curRoom();
+ if(cur&&!a.includes(cur))a.push(cur);
+ bar.hidden=!a.length;
+ bar.innerHTML='<div class="rt-list" role="tablist" aria-label="열어 둔 기록방">'+a.map(n=>{const on=n===cur;return `<div class="rt-tab${on?' on':''}"><button type="button" class="rt-name" role="tab" aria-selected="${on}" data-rt-go="${esc(n)}" title="${esc(n)}">${esc(n)}</button><button type="button" class="rt-x" data-rt-close="${esc(n)}" aria-label="${esc(n)} 탭 닫기" title="탭 닫기 (기록은 그대로)">×</button></div>`;}).join('')+
+  `<button type="button" class="rt-plus${cur?'':' on'}" data-rt-new aria-label="다른 기록방 열기" title="다른 기록방 열기">＋</button></div>`+
+  (cur?'<button type="button" class="btn rt-dup" data-rt-dup aria-label="기록방 복제">⧉ <span class="rt-dup-txt">기록방 </span>복제</button>':'');
+ const list=bar.querySelector('.rt-list'),on=list&&list.querySelector('.rt-tab.on');
+ if(on&&(on.offsetLeft+on.offsetWidth>list.scrollLeft+list.clientWidth||on.offsetLeft<list.scrollLeft))list.scrollLeft=on.offsetLeft-8;
+}
+// 다른 기록방으로: 지금 방을 저장한 뒤 이름만 바꿔서 다시 열기 (페이지 새로 불러옴)
+async function leaveFor(next){
+ if(loaded){clearTimeout(timer);for(let i=0;i<40&&saving;i++)await new Promise(r=>setTimeout(r,100));if(dirty&&!blocked)await save();
+  if(dirty||saving){status('저장되지 않은 변경이 있어요. 저장이 끝난 뒤 다시 눌러 주세요.');return false;}cache();}
+ for(const k of keys)localStorage.removeItem(k);localStorage.removeItem('myplan-data-v1');
+ if(next)rawSet.call(localStorage,'myplan-room-name',next);else localStorage.removeItem('myplan-room-name');
+ dirty=false;loaded=false;location.hash='';location.reload();return true;
+}
+document.addEventListener('click',async e=>{
+ const bar=$('room-tabs');if(!bar||!bar.contains(e.target))return;
+ const go=e.target.closest('[data-rt-go]');if(go){const n=go.dataset.rtGo;if(n!==curRoom())leaveFor(n);return;}
+ const x=e.target.closest('[data-rt-close]');
+ if(x){const n=x.dataset.rtClose,a=tabsGet();if(n!==curRoom())return tabDrop(n);const i=a.indexOf(n),next=a[i+1]||a[i-1];
+  if(!next){status('마지막 탭은 닫을 수 없어요. 나가려면 [기록방 나가기]를 누르세요.');return;}
+  tabsSet(a.filter(v=>v!==n));if(!(await leaveFor(next)))renderTabs();return;}
+ if(e.target.closest('[data-rt-new]')){if(curRoom())leaveFor(null);else $('room-name')&&$('room-name').focus();return;}
+ if(e.target.closest('[data-rt-dup]'))openDup();
+});
+function openDup(){
+ const src=curRoom();if(!src)return;const d=$('dup-dialog');
+ $('dup-src').textContent=src;let name=src+' 복사본',n=2;while(tabsGet().includes(name))name=`${src} 복사본 ${n++}`;
+ $('dup-name').value=name;$('dup-error').textContent='';d.showModal();setTimeout(()=>{$('dup-name').focus();$('dup-name').select();},30);
+}
+$('dup-cancel').onclick=()=>$('dup-dialog').close();
+$('dup-dialog').addEventListener('click',e=>{if(e.target===$('dup-dialog'))$('dup-dialog').close();});
+$('dup-form').onsubmit=async e=>{e.preventDefault();const btn=$('dup-form').querySelector('button[type=submit]');btn.disabled=true;$('dup-error').textContent='';
+ try{const name=normalized($('dup-name').value);if(name.length<2||name.length>80)throw Error('기록방 이름은 2~80자로 입력하세요.');
+  clearTimeout(timer);for(let i=0;i<40&&saving;i++)await new Promise(r=>setTimeout(r,100));if(dirty&&!blocked)await save();
+  const k=await hash(name);if(k===roomKey)throw Error('지금 기록방과 같은 이름이에요.');
+  const {data:ex,error:er}=await client.rpc('read_shared_planner',{p_key:k});if(er)throw er;
+  if(ex&&ex.payload&&keys.some(key=>ex.payload[key]!=null))throw Error('이미 있는 기록방 이름이에요. 다른 이름을 써 주세요.');
+  const payload=collect();const {error}=await client.rpc('save_shared_planner',{p_key:k,p_payload:payload,p_expected:ex?ex.revision:0});if(error)throw error;
+  rawSet.call(localStorage,'room-cache-'+k,JSON.stringify(payload));
+  window.MyRooms&&window.MyRooms.remember(name);
+  const a=tabsGet();if(!a.includes(name))a.splice(Math.max(0,a.indexOf(curRoom()))+1,0,name);tabsSet(a);
+  $('dup-dialog').close();await leaveFor(name);
+ }catch(err){$('dup-error').textContent='복제하지 못했어요: '+reason(err);}finally{btn.disabled=false;}};
+renderTabs();
 })();
