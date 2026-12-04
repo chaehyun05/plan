@@ -434,7 +434,41 @@
     } finally { verifying = false; }
   }
 
-  window.MyRooms = { remember, forget, dropSite, render, sync, verify };
+  /* ---------- 기록방 이름 바꾸기 ----------
+     서버: 옛 이름 칸의 내용을 새 이름 칸으로 그대로 옮기고(확인 후) 옛 칸은 비움
+     목록: 이름·순서·폴더 자리를 그대로 새 이름으로 */
+  const hasData = (row) => !!(row && !row.cleared && row.payload && Object.values(row.payload).some((v) => v != null));
+  async function nameFree(site, name) { return !hasData(await rpc('read_shared_planner', { p_key: await roomKey(SALTS[site], name) })); }
+  async function roomExists(site, name) { return exists(SALTS[site], name); }
+  async function moveRoom(site, oldN, newN) {
+    const ko = await roomKey(SALTS[site], oldN), kn = await roomKey(SALTS[site], newN);
+    const ro = await rpc('read_shared_planner', { p_key: ko });
+    if (!hasData(ro)) return false;
+    const rn = await rpc('read_shared_planner', { p_key: kn });
+    if (hasData(rn)) throw Error(`"${newN}"은(는) 이미 있는 기록방 이름이에요.`);
+    await rpc('save_shared_planner', { p_key: kn, p_payload: ro.payload, p_expected: rn ? rn.revision : 0 });
+    const chk = await rpc('read_shared_planner', { p_key: kn });
+    if (JSON.stringify(chk?.payload) !== JSON.stringify(ro.payload)) throw Error('새 이름으로 옮긴 내용을 확인하지 못했어요. 옛 기록방은 그대로 두었어요.');
+    const blank = Object.fromEntries(Object.keys(ro.payload).map((k) => [k, null]));
+    try { await rpc('save_shared_planner', { p_key: ko, p_payload: blank, p_expected: ro.revision }); }
+    catch (e) { throw Error('새 이름으로 복사는 됐지만, 그사이 다른 기기에서 옛 기록방을 고쳐서 옛 기록방은 지우지 못했어요. 새 이름에서 내용을 확인하세요.'); }
+    try { localStorage.removeItem('room-cache-' + ko); localStorage.removeItem('myyear-cache-' + ko); } catch {}
+    return true;
+  }
+  function rename(oldN, newN) {
+    const list = load(), gone = loadGone();
+    const a = list.find((r) => r.name === oldN), b = list.find((r) => r.name === newN);
+    if (a && b) { for (const s2 of a.sites) if (!b.sites.includes(s2)) b.sites.push(s2); b.last = Math.max(a.last, b.last); list.splice(list.indexOf(a), 1); }
+    else if (a) a.name = newN;
+    else list.unshift({ name: newN, last: Date.now(), sites: [SITE_LABEL[site] || 'plan'] });
+    gone[oldN] = Date.now(); delete gone[newN];
+    save(list, gone);
+    const l = loadOrder();
+    if (l) { l.names = l.names.map((n) => (n === oldN ? newN : n)).filter((n, i, arr) => arr.indexOf(n) === i); if (l.map[oldN]) { l.map[newN] = l.map[oldN]; delete l.map[oldN]; } saveLayout(l); }
+    render(); sync();
+  }
+
+  window.MyRooms = { remember, forget, dropSite, render, sync, verify, rename, moveRoom, nameFree, roomExists };
   render();
   sync().then(verify, verify);
 })();

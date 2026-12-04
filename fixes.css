@@ -306,3 +306,6 @@ html.m .rt-name{font-size:13px;padding:9px 2px 8px 10px;max-width:150px}
 html.m .rt-dup-txt{display:none}
 html.m .rt-dup{padding:4px 8px!important;font-size:12px!important}
 html.m .dup-actions .btn{flex:1}
+
+.ren-also{display:flex!important;flex-direction:row!important;align-items:flex-start;gap:8px;font-weight:500!important;font-size:13.5px;line-height:1.45}
+.ren-also input{margin-top:2px;width:17px;height:17px;padding:0!important}

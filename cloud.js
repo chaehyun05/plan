@@ -47,7 +47,7 @@ async function open(name){if(loaded)return;name=normalized(name);if(name.length<
 if(data?.cleared)localStorage.removeItem('room-cache-'+roomKey);
 const local=localStorage.getItem('room-cache-'+roomKey);if(local){const cached=validate(JSON.parse(local));if(JSON.stringify(cached)!==JSON.stringify(payload)&&confirm('이 기기에 클라우드와 다른 기록이 있습니다. 로컬 기록을 먼저 열어 백업할까요? 취소하면 클라우드 기록을 불러옵니다.')){payload=cached;blocked=true;$('cloud-reload').hidden=false;}}
 for(const k of keys){if(payload[k]===null)localStorage.removeItem(k);else rawSet.call(localStorage,k,payload[k]);}localStorage.removeItem('myplan-data-v1');rawSet.call(localStorage,'myplan-room-name',name);{const tr=$('title-room');if(tr){tr.textContent=name;tr.title='기록방: '+name;tr.hidden=false;}}window.MyRooms&&window.MyRooms.remember(name);tabAdd(name);
-document.body.classList.add('auth-ready');await script('script.js');await script('meal.js');await script('ledger.js');await script('presets.js');await script('page-actions.js');loaded=true;renderTabs();const hf=document.getElementById('habit-frame');if(hf)hf.src='habits.html?v=23fix';const rf=document.getElementById('routine-frame');if(rf)rf.src='routine.html?v=donelast1';cache();window.dispatchEvent(new Event('resize'));$('cloud-form').hidden=true;$('cloud-logout').hidden=false;$('cloud-delete').hidden=false;status(name+(blocked?' · 로컬 복구 모드. 백업 후 최신 기록을 불러오세요.':' · 연결됨.'+(name.length<8?' (이름이 짧아 남이 짐작하기 쉬워요. 긴 이름의 새 방으로 옮기는 걸 권해요.)':'')));if((!data||window.myPlanSeeded||window.myPlanScheduleCleaned)&&!blocked){dirty=true;save();}if(!blocked)runLinkImport();
+document.body.classList.add('auth-ready');await script('script.js');await script('meal.js');await script('ledger.js');await script('presets.js');await script('page-actions.js');loaded=true;renderTabs();const hf=document.getElementById('habit-frame');if(hf)hf.src='habits.html?v=23fix';const rf=document.getElementById('routine-frame');if(rf)rf.src='routine.html?v=donelast1';cache();window.dispatchEvent(new Event('resize'));$('cloud-form').hidden=true;$('cloud-logout').hidden=false;$('cloud-rename').hidden=false;$('cloud-delete').hidden=false;status(name+(blocked?' · 로컬 복구 모드. 백업 후 최신 기록을 불러오세요.':' · 연결됨.'+(name.length<8?' (이름이 짧아 남이 짐작하기 쉬워요. 긴 이름의 새 방으로 옮기는 걸 권해요.)':'')));if((!data||window.myPlanSeeded||window.myPlanScheduleCleaned)&&!blocked){dirty=true;save();}if(!blocked)runLinkImport();
 }catch(e){if(!loaded)document.body.classList.remove('auth-ready');status('열기 실패: '+reason(e));}finally{$('cloud-form').querySelector('button').disabled=false;}}
 $('cloud-form').onsubmit=e=>{e.preventDefault();if(client)open($('room-name').value);};
 try{if(!SUPABASE_URL||!SUPABASE_KEY||SUPABASE_URL.includes('YOUR_PROJECT'))throw Error('먼저 supabase-config.js를 설정하세요. 시작안내.txt를 참고하세요.');if(location.protocol==='file:')throw Error('다운로드한 HTML이 아니라 GitHub Pages의 https 사이트 주소로 열어주세요.');client=createClient(SUPABASE_URL,SUPABASE_KEY);status('연결 준비 완료 · 기록방 이름을 2자 이상 입력하세요.');const name=linkImport?.room||localStorage.getItem('myplan-room-name');if(name){$('room-name').value=name;open(name);}else if(linkImport)status('기록방을 열면 링크의 계획을 불러와요.');}catch(e){status(e.message);}
@@ -109,4 +109,28 @@ $('dup-form').onsubmit=async e=>{e.preventDefault();const btn=$('dup-form').quer
   $('dup-dialog').close();await leaveFor(name);
  }catch(err){$('dup-error').textContent='복제하지 못했어요: '+reason(err);}finally{btn.disabled=false;}};
 renderTabs();
+
+/* ---------- 기록방 이름 바꾸기 ---------- */
+$('cloud-rename').onclick=()=>{const cur=curRoom();if(!cur)return;$('ren-old').textContent=cur;$('ren-name').value=cur;$('ren-error').textContent='';$('ren-dialog').showModal();setTimeout(()=>{$('ren-name').focus();$('ren-name').select();},30);};
+$('ren-cancel').onclick=()=>$('ren-dialog').close();
+$('ren-dialog').addEventListener('click',e=>{if(e.target===$('ren-dialog'))$('ren-dialog').close();});
+$('ren-form').onsubmit=async e=>{e.preventDefault();const R=window.MyRooms,oldN=curRoom(),newN=normalized($('ren-name').value),err=t=>{$('ren-error').textContent=t;};
+ if(newN.length<2||newN.length>80)return err('기록방 이름은 2~80자로 입력하세요.');
+ if(newN===oldN){$('ren-dialog').close();return;}
+ if(!R||!R.moveRoom)return err('잠시 후 다시 시도해 주세요.');
+ const btn=$('ren-submit');btn.disabled=true;err('');
+ try{clearTimeout(timer);for(let i=0;i<40&&saving;i++)await new Promise(r=>setTimeout(r,100));if(dirty&&!blocked)await save();
+  if(dirty||saving)throw Error('저장되지 않은 변경이 있어요. 저장이 끝난 뒤 다시 해 주세요.');
+  const also=$('ren-also').checked&&await R.roomExists('year',oldN);
+  if(!await R.nameFree('plan',newN))throw Error(`"${newN}"은(는) 이미 있는 PLAN 기록방 이름이에요.`);
+  if(also&&!await R.nameFree('year',newN))throw Error(`"${newN}"은(는) 이미 있는 YEAR 기록방 이름이에요. YEAR는 빼고 바꾸려면 체크를 끄세요.`);
+  await R.moveRoom('plan',oldN,newN);
+  let note='';
+  if(also){try{await R.moveRoom('year',oldN,newN);note=' (YEAR도 같이)';}catch(x){note=' — YEAR는 못 바꿨어요: '+x.message;}try{if(localStorage.getItem('myyear-room-name')===oldN)rawSet.call(localStorage,'myyear-room-name',newN);const yt=JSON.parse(localStorage.getItem('myyear-open-tabs')||'[]');if(Array.isArray(yt))rawSet.call(localStorage,'myyear-open-tabs',JSON.stringify(yt.map(x=>x===oldN?newN:x)));}catch(_){}}
+  tabsSet(tabsGet().map(x=>x===oldN?newN:x).filter((x,i,a)=>a.indexOf(x)===i));
+  R.rename(oldN,newN);
+  try{sessionStorage.setItem('myplan-renamed',`기록방 이름을 "${newN}"(으)로 바꿨어요${note}`);}catch(_){}
+  $('ren-dialog').close();dirty=false;loaded=false;try{localStorage.removeItem('room-cache-'+roomKey);}catch(_){}await leaveFor(newN);
+ }catch(x){err('바꾸지 못했어요: '+reason(x));}finally{btn.disabled=false;}};
+try{const m=sessionStorage.getItem('myplan-renamed');if(m){sessionStorage.removeItem('myplan-renamed');setTimeout(()=>status(m),1500);}}catch(_){}
 })();
