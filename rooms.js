@@ -36,7 +36,19 @@
     }
     return list;
   }
-  function loadOrder() { try { const o = JSON.parse(get(ORDER) || 'null'); return o && Array.isArray(o.names) ? { names: o.names.filter((n) => typeof n === 'string'), at: Number(o.at) || 0 } : null; } catch { return null; } }
+  // 순서 + 폴더: {names:[이름 순서], at, folders:[{id,name}], map:{이름: 폴더id}}
+  function cleanOrder(o) {
+    if (!o || !Array.isArray(o.names)) return null;
+    const folders = (Array.isArray(o.folders) ? o.folders : []).filter((f) => f && typeof f.id === 'string' && typeof f.name === 'string').slice(0, 30).map((f) => ({ id: f.id, name: f.name.slice(0, 40) }));
+    const ids = new Set(folders.map((f) => f.id)), map = {};
+    if (o.map && typeof o.map === 'object') for (const [n, id] of Object.entries(o.map)) if (ids.has(id)) map[n] = id;
+    return { names: o.names.filter((n) => typeof n === 'string'), at: Number(o.at) || 0, folders, map };
+  }
+  function loadOrder() { try { return cleanOrder(JSON.parse(get(ORDER) || 'null')); } catch { return null; } }
+  const layout = () => loadOrder() || { names: [], at: 0, folders: [], map: {} };
+  function saveLayout(l) { l.at = Date.now(); set(ORDER, JSON.stringify(l)); }
+  const FOLD = 'myplan-recent-folded';   // 접은 폴더 (이 기기만)
+  const folded = () => { try { return new Set(JSON.parse(get(FOLD) || '[]')); } catch { return new Set(); } };
   // 정한 순서가 있으면 그 순서대로, 순서에 없는(새로 연) 이름은 맨 위에 최근 순으로
   function ordered(list) {
     const o = loadOrder();
@@ -47,7 +59,7 @@
     const known = list.filter((r) => idx.has(r.name)).sort((a, b) => idx.get(a.name) - idx.get(b.name));
     return [...fresh, ...known];
   }
-  function setOrder(names) { set(ORDER, JSON.stringify({ names: names.slice(0, 60), at: Date.now() })); }
+  function setOrder(names, map) { const l = layout(); l.names = names.slice(0, 60); if (map) l.map = map; saveLayout(l); }
   function loadGone() { try { const g = JSON.parse(get(GONE) || '{}'); return g && typeof g === 'object' ? g : {}; } catch { return {}; } }
   function save(list, gone) {
     list.sort((a, b) => (b.last || 0) - (a.last || 0));
@@ -113,7 +125,7 @@
     if (!payload) return null;
     for (const k of ['myplan-roomlist-v1', 'myplan-data-v2']) {
       if (typeof payload[k] !== 'string') continue;
-      try { const d = JSON.parse(payload[k]); if (d?.kind === 'myroomlist') return { rooms: clean(d.rooms), gone: d.gone && typeof d.gone === 'object' ? d.gone : {}, order: d.order && Array.isArray(d.order.names) ? { names: d.order.names.filter((n) => typeof n === 'string'), at: Number(d.order.at) || 0 } : null }; } catch {}
+      try { const d = JSON.parse(payload[k]); if (d?.kind === 'myroomlist') return { rooms: clean(d.rooms), gone: d.gone && typeof d.gone === 'object' ? d.gone : {}, order: cleanOrder(d.order) }; } catch {}
     }
     return null;
   }
@@ -182,14 +194,30 @@
     const syncName = get(SYNC);
     box.hidden = false;
     const head = `<div class="recent-head"><span>${syncName ? '내 기록방 목록' : '최근 연 기록방'}</span>
-      <small>${syncName ? `☁ 모든 기기에서 같은 목록${syncing ? ' · 맞추는 중…' : ''}` : '지금은 이 기기에서 연 이름만 보여요'}${list.length > 1 ? ' · 끌어서 순서 바꾸기' : ''}</small>${loadOrder() && list.length > 1 ? '<button type="button" class="recent-link" data-act="resetorder">최근 순으로</button>' : ''}</div>`;
-    const items = list.length ? `<ul class="recent-list">${list.map((r, i) => `
-        <li data-name="${esc(r.name)}"><span class="recent-grip" aria-hidden="true" title="끌어서 순서 바꾸기">⋮⋮</span><button type="button" class="recent-open" data-i="${i}" aria-label="${esc(r.name)} 기록방 열기">
+      <small>${syncName ? `☁ 모든 기기에서 같은 목록${syncing ? ' · 맞추는 중…' : ''}` : '지금은 이 기기에서 연 이름만 보여요'}${list.length > 1 ? ' · 끌어서 순서 바꾸기·폴더에 넣기' : ''}</small>${loadOrder()?.names.length && list.length > 1 ? '<button type="button" class="recent-link" data-act="resetorder">최근 순으로</button>' : ''}<button type="button" class="recent-link rf-new" data-act="fnew">＋ 폴더</button></div>`;
+    const lay = layout(), fids = new Set(lay.folders.map((f) => f.id)), shut = folded();
+    const fOf = (n) => (fids.has(lay.map[n]) ? lay.map[n] : '');
+    const li = (r) => { const i = list.indexOf(r); return `
+        <li data-name="${esc(r.name)}"><span class="recent-grip" aria-hidden="true" title="끌어서 순서 바꾸기·폴더로 옮기기">⋮⋮</span><button type="button" class="recent-open" data-i="${i}" aria-label="${esc(r.name)} 기록방 열기">
               <b>${esc(r.name)}</b>
               <small>${r.sites.map((s) => `<span class="recent-tag">${esc(s)}</span>`).join('')}${when(r.last) ? `<span>${when(r.last)}</span>` : ''}</small>
             </button>
-            <button type="button" class="recent-del" data-i="${i}" aria-label="${esc(r.name)} 목록에서 빼기" title="목록에서 빼기 (기록은 그대로)">×</button></li>`).join('')}
-      </ul>` : `<p class="recent-none">${syncName ? '아직 목록이 비어 있어요. 기록방을 열면 여기에 모여요.' : '아직 연 기록방이 없어요.'}</p>`;
+            <button type="button" class="recent-del" data-i="${i}" aria-label="${esc(r.name)} 목록에서 빼기" title="목록에서 빼기 (기록은 그대로)">×</button></li>`; };
+    const loose = list.filter((r) => !fOf(r.name));
+    const folderHtml = lay.folders.map((f) => {
+      const rs = list.filter((r) => fOf(r.name) === f.id), closed = shut.has(f.id);
+      return `<div class="recent-folder${closed ? ' closed' : ''}" data-fid="${esc(f.id)}">
+        <div class="rf-head" data-fdrop="${esc(f.id)}">
+          <button type="button" class="rf-toggle" data-act="fold" data-fid="${esc(f.id)}" aria-expanded="${!closed}"><span class="rf-arrow" aria-hidden="true">${closed ? '▸' : '▾'}</span><span class="rf-icon" aria-hidden="true">📁</span><b>${esc(f.name)}</b><small>${rs.length}</small></button>
+          <button type="button" class="rf-btn" data-act="frename" data-fid="${esc(f.id)}" aria-label="${esc(f.name)} 폴더 이름 바꾸기" title="이름 바꾸기">✎</button>
+          <button type="button" class="rf-btn" data-act="fdel" data-fid="${esc(f.id)}" aria-label="${esc(f.name)} 폴더 지우기" title="폴더 지우기 (안의 기록방은 밖으로)">×</button>
+        </div>
+        ${closed ? '' : `<ul class="recent-list" data-folder="${esc(f.id)}">${rs.map(li).join('')}</ul>${rs.length ? '' : '<p class="rf-empty">기록방을 여기로 끌어다 놓으세요</p>'}`}
+      </div>`;
+    }).join('');
+    const items = list.length || lay.folders.length
+      ? `${folderHtml}<ul class="recent-list${loose.length ? '' : ' empty'}" data-folder="">${loose.map(li).join('')}</ul>${lay.folders.length && !loose.length && list.length ? '<p class="rf-empty root">폴더 밖으로 빼려면 여기로 끌어다 놓으세요</p>' : ''}`
+      : `<p class="recent-none">${syncName ? '아직 목록이 비어 있어요. 기록방을 열면 여기에 모여요.' : '아직 연 기록방이 없어요.'}</p>`;
     const syncPart = syncName
       ? `<div class="recent-sync on"><span>목록 이름: <b>${esc(syncName)}</b></span>
           <button type="button" class="recent-link" data-act="resync">지금 맞추기</button><button type="button" class="recent-link" data-act="off">이 기기에서 끄기</button></div>`
@@ -217,36 +245,60 @@
     drag.on = true; drag.li.classList.add('dragging'); box.classList.add('sorting');
     try { drag.li.setPointerCapture(drag.id); } catch {}
   }
+  const clearHot = () => box.querySelectorAll('.rf-head.hot').forEach((h) => h.classList.remove('hot'));
   window.addEventListener('pointermove', (e) => {
     if (!drag || e.pointerId !== drag.id) return;
     if (!drag.on) { if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 6) return; start(); }
     e.preventDefault();
-    const ul = drag.li.parentElement;
+    // 화면 끝으로 끌면 자동으로 스크롤
+    if (e.clientY < 60) window.scrollBy(0, -14); else if (e.clientY > window.innerHeight - 60) window.scrollBy(0, 14);
+    clearHot(); drag.toFolder = null;
+    const under = document.elementFromPoint(e.clientX, e.clientY);
+    // 폴더 제목 위: 그 폴더로 (접혀 있으면 놓을 때 넣음)
+    const head = under?.closest?.('.rf-head');
+    if (head && box.contains(head)) {
+      head.classList.add('hot');
+      const sec = head.parentElement, ul = sec.querySelector('ul.recent-list');
+      if (ul) { if (drag.li.parentElement !== ul) ul.insertBefore(drag.li, ul.firstChild); }
+      else drag.toFolder = head.dataset.fdrop;
+      return;
+    }
+    // 빈 폴더/폴더 밖 안내 칸 위
+    const empty = under?.closest?.('.rf-empty');
+    if (empty && box.contains(empty)) { const ul = empty.previousElementSibling?.matches('ul') ? empty.previousElementSibling : box.querySelector('ul[data-folder=""]'); if (ul) ul.appendChild(drag.li); return; }
+    // 가장 가까운 칸 앞/뒤로 — 손가락/마우스가 있는 폴더(또는 폴더 밖) 안에서만
+    const sec = under?.closest?.('.recent-folder');
+    const scope = sec && box.contains(sec) ? sec.querySelector('ul.recent-list') : box.querySelector('ul.recent-list[data-folder=""]');
+    if (!scope) return;
     let best = null, bd = Infinity;
-    for (const o of ul.children) {
+    for (const o of scope.querySelectorAll('li')) {
       if (o === drag.li) continue;
       const r = o.getBoundingClientRect(), d = Math.hypot(e.clientX - (r.left + r.width / 2), e.clientY - (r.top + r.height / 2));
       if (d < bd) { bd = d; best = o; }
     }
-    if (!best) return;
-    const r = best.getBoundingClientRect();
+    if (!best) { if (drag.li.parentElement !== scope) scope.appendChild(drag.li); return; }
+    const ul = best.parentElement, r = best.getBoundingClientRect();
     const kids = [...ul.children].filter((o) => o !== drag.li);
     const multiCol = kids.length > 1 && Math.abs(kids[0].getBoundingClientRect().top - kids[1].getBoundingClientRect().top) < 5;
     const sameRow = multiCol && e.clientY >= r.top && e.clientY <= r.bottom;
     const after = sameRow ? e.clientX > r.left + r.width / 2 : e.clientY > r.top + r.height / 2;
     const ref = after ? best.nextSibling : best;
-    if (ref !== drag.li && ref !== drag.li.nextSibling) ul.insertBefore(drag.li, ref);
-    else if (!after && best.nextSibling === drag.li) ul.insertBefore(drag.li, best);
+    if (ref !== drag.li) ul.insertBefore(drag.li, ref);
   }, { passive: false });
   function end(e) {
     if (!drag || (e && e.pointerId !== drag.id)) return;
     const d = drag; drag = null;
     if (!d.on) return;
-    d.li.classList.remove('dragging'); box.classList.remove('sorting');
+    d.li.classList.remove('dragging'); box.classList.remove('sorting'); clearHot();
     dragJustEnded = true; setTimeout(() => { dragJustEnded = false; }, 50);
-    const names = [...d.li.parentElement.children].map((li) => li.dataset.name);
-    const before = (box._list || []).map((r) => r.name);
-    if (names.join('\n') !== before.join('\n')) { setOrder(names); render(); sync(); }
+    const lay = layout(), map = { ...lay.map };
+    // 화면에 보이는 순서 + 접힌 폴더 안(화면에 없는) 이름은 원래 순서대로 뒤에
+    const shown = [...box.querySelectorAll('.recent-list li')];
+    for (const li of shown) { const f = li.parentElement.dataset.folder; if (f) map[li.dataset.name] = f; else delete map[li.dataset.name]; }
+    if (d.toFolder) map[d.li.dataset.name] = d.toFolder;
+    const names = shown.map((li) => li.dataset.name);
+    for (const r of box._list || []) if (!names.includes(r.name)) names.push(r.name);
+    setOrder(names, map); render(); sync();
   }
   window.addEventListener('pointerup', end);
   window.addEventListener('pointercancel', end);
@@ -258,7 +310,24 @@
 .recent-list li:hover .recent-grip{color:#6A6F8E}
 #recent-rooms.sorting,#recent-rooms.sorting *{cursor:grabbing!important;user-select:none;-webkit-user-select:none}
 .recent-list li.dragging{z-index:2;border-color:#2340E8!important;box-shadow:0 8px 24px rgba(35,64,232,.22);background:#F5F7FF!important;transform:scale(1.02)}
-@media(max-width:640px){.recent-grip{flex-basis:34px;font-size:15px}}`;
+#recent-rooms .recent-list li.dragging{pointer-events:none}
+.recent-folder{margin:0 0 10px;border:1px solid #DCE1EE;border-radius:14px;background:#F7F8FC;padding:4px 8px 8px}
+.recent-folder.closed{padding-bottom:4px}
+.rf-head{display:flex;align-items:center;gap:4px;min-height:40px;border-radius:10px}
+.rf-head.hot{background:#E3E8FF;box-shadow:inset 0 0 0 2px #2340E8}
+.rf-toggle{flex:1;min-width:0;display:flex;align-items:center;gap:7px;border:0;background:none;padding:6px 4px;font:inherit;text-align:left;cursor:pointer;color:inherit}
+.rf-toggle b{font-size:14.5px;font-weight:800;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rf-toggle small{font-size:12px;color:#8B91A6;font-weight:700}
+.rf-arrow{width:12px;color:#8B91A6;font-size:12px}
+.rf-btn{flex:0 0 30px;height:30px;border:0;border-radius:8px;background:none;color:#9AA0B4;font-size:15px;cursor:pointer}
+.rf-btn:hover{background:#E6E9F2;color:#111433}
+.rf-input{flex:1;min-width:0;margin:4px 0;padding:6px 10px;border:1px solid #2340E8;border-radius:8px;font:inherit;font-size:16px;font-weight:700}
+.rf-empty{margin:4px 0 2px;padding:12px;border:1.5px dashed #C9D0EA;border-radius:10px;text-align:center;font-size:12.5px;color:#8B91A6}
+.rf-empty.root{margin-top:6px}
+.recent-list.empty{min-height:0}
+.recent-folder .recent-list{margin-top:2px}
+.rf-new{margin-left:auto;text-decoration:none!important}
+@media(max-width:640px){.recent-grip{flex-basis:34px;font-size:15px}.rf-btn{flex-basis:36px;height:36px}}`;
     document.head.appendChild(st);
   }
 
@@ -268,7 +337,32 @@
     if (act === 'setup') { showSetup = true; render(); box.querySelector('input[name=n]')?.focus(); return; }
     if (act === 'cancel') { showSetup = false; render(); return; }
     if (act === 'resync') { sync(); render(); return; }
-    if (act === 'resetorder') { set(ORDER, JSON.stringify({ names: [], at: Date.now() })); render(); sync(); return; }
+    if (act === 'resetorder') { const l = layout(); l.names = []; saveLayout(l); render(); sync(); return; }
+    if (act === 'fnew' || act === 'frename') {
+      const l = layout();
+      let f = act === 'fnew' ? null : l.folders.find((x) => x.id === e.target.closest('[data-fid]').dataset.fid);
+      if (act === 'fnew') { if (l.folders.length >= 30) return; f = { id: Math.random().toString(36).slice(2, 10), name: '새 폴더' }; l.folders.push(f); saveLayout(l); render(); }
+      const head = box.querySelector(`.recent-folder[data-fid="${f.id}"] .rf-toggle`); if (!head) return;
+      const inp = document.createElement('input'); inp.className = 'rf-input'; inp.maxLength = 40; inp.value = f.name; inp.setAttribute('aria-label', '폴더 이름');
+      head.replaceWith(inp); inp.focus(); inp.select();
+      let done = false;
+      const fin = (ok) => { if (done) return; done = true; const v = inp.value.trim(); const l2 = layout(), g = l2.folders.find((x) => x.id === f.id); if (ok && g && v) { g.name = v.slice(0, 40); saveLayout(l2); sync(); } render(); };
+      inp.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); fin(true); } if (ev.key === 'Escape') fin(false); });
+      inp.addEventListener('blur', () => fin(true));
+      return;
+    }
+    if (act === 'fdel') {
+      const l = layout(), id = e.target.closest('[data-fid]').dataset.fid, f = l.folders.find((x) => x.id === id); if (!f) return;
+      const n = Object.values(l.map).filter((v) => v === id).length;
+      if (n && !confirm(`"${f.name}" 폴더를 지울까요?\n안에 있던 기록방 ${n}개는 폴더 밖으로 나와요. (기록은 그대로)`)) return;
+      l.folders = l.folders.filter((x) => x.id !== id); for (const k of Object.keys(l.map)) if (l.map[k] === id) delete l.map[k];
+      saveLayout(l); render(); sync(); return;
+    }
+    if (act === 'fold') {
+      const id = e.target.closest('[data-fid]').dataset.fid, sh = folded();
+      if (sh.has(id)) sh.delete(id); else sh.add(id);
+      set(FOLD, JSON.stringify([...sh])); render(); return;
+    }
     if (act === 'off') {
       if (!confirm('이 기기에서 목록 동기화를 끌까요?\n목록은 이 기기에 그대로 남고, 서버의 목록도 지워지지 않아요.')) return;
       del(SYNC); syncMsg = ''; render(); return;
