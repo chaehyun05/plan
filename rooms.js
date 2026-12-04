@@ -9,6 +9,7 @@
   const GONE = 'myplan-recent-removed';       // 목록에서 뺀 이름 (다른 기기에 다시 생기지 않게)
   const SYNC = 'myplan-roomlist-name';        // 목록 이름 (동기화)
   const MODE = 'myplan-roomlist-mode';
+  const ORDER = 'myplan-recent-order';         // 내가 끌어서 정한 순서 {names:[...], at:시각}
   const MAX = 30;
   const box = document.getElementById('recent-rooms');
   const site = box?.dataset.site || (location.pathname.split('/').filter(Boolean)[0] || '').toLowerCase();
@@ -35,6 +36,18 @@
     }
     return list;
   }
+  function loadOrder() { try { const o = JSON.parse(get(ORDER) || 'null'); return o && Array.isArray(o.names) ? { names: o.names.filter((n) => typeof n === 'string'), at: Number(o.at) || 0 } : null; } catch { return null; } }
+  // 정한 순서가 있으면 그 순서대로, 순서에 없는(새로 연) 이름은 맨 위에 최근 순으로
+  function ordered(list) {
+    const o = loadOrder();
+    const byLast = (a, b) => (b.last || 0) - (a.last || 0);
+    if (!o || !o.names.length) return list.slice().sort(byLast);
+    const idx = new Map(o.names.map((n, i) => [n, i]));
+    const fresh = list.filter((r) => !idx.has(r.name)).sort(byLast);
+    const known = list.filter((r) => idx.has(r.name)).sort((a, b) => idx.get(a.name) - idx.get(b.name));
+    return [...fresh, ...known];
+  }
+  function setOrder(names) { set(ORDER, JSON.stringify({ names: names.slice(0, 60), at: Date.now() })); }
   function loadGone() { try { const g = JSON.parse(get(GONE) || '{}'); return g && typeof g === 'object' ? g : {}; } catch { return {}; } }
   function save(list, gone) {
     list.sort((a, b) => (b.last || 0) - (a.last || 0));
@@ -92,7 +105,7 @@
   }
   // 기록방과 같은 저장 함수를 쓰되 다른 칸(목록 이름으로 만든 열쇠)에 저장. 서버가 새 칸 이름을 받지 않으면 기존 칸 이름으로 저장
   function pack(doc) {
-    const json = JSON.stringify({ kind: 'myroomlist', ...doc });
+    const json = JSON.stringify({ kind: 'myroomlist', ...doc, order: loadOrder() });
     const base = { 'myplan-data-v2': null, 'myplan-meals-v1': null, 'myplan-habits-v1': null };
     return get(MODE) === 'alt' ? { ...base, 'myplan-data-v2': json } : { ...base, 'myplan-roomlist-v1': json };
   }
@@ -100,7 +113,7 @@
     if (!payload) return null;
     for (const k of ['myplan-roomlist-v1', 'myplan-data-v2']) {
       if (typeof payload[k] !== 'string') continue;
-      try { const d = JSON.parse(payload[k]); if (d?.kind === 'myroomlist') return { rooms: clean(d.rooms), gone: d.gone && typeof d.gone === 'object' ? d.gone : {} }; } catch {}
+      try { const d = JSON.parse(payload[k]); if (d?.kind === 'myroomlist') return { rooms: clean(d.rooms), gone: d.gone && typeof d.gone === 'object' ? d.gone : {}, order: d.order && Array.isArray(d.order.names) ? { names: d.order.names.filter((n) => typeof n === 'string'), at: Number(d.order.at) || 0 } : null }; } catch {}
     }
     return null;
   }
@@ -132,7 +145,11 @@
           const remote = (row && unpack(row.payload)) || { rooms: [], gone: {} };
           const merged = merge({ rooms: load(), gone: loadGone() }, remote);
           save(merged.rooms, merged.gone);
-          const same = JSON.stringify(merged) === JSON.stringify(merge(remote, { rooms: [], gone: {} }));
+          // 순서: 더 나중에 바꾼 쪽을 따름
+          const lo = loadOrder(), ro = remote.order || null;
+          if (ro && (!lo || ro.at > lo.at)) set(ORDER, JSON.stringify(ro));
+          const curO = loadOrder();
+          const same = JSON.stringify(merged) === JSON.stringify(merge(remote, { rooms: [], gone: {} })) && (curO?.at || 0) === (ro?.at || 0);
           if ((same && row) || (!row && !merged.rooms.length && !Object.keys(merged.gone).length)) break;
           const expected = row ? row.revision : 0;
           try { await rpc('save_shared_planner', { p_key: key, p_payload: pack(merged), p_expected: expected }); break; }
@@ -161,13 +178,13 @@
   let showSetup = false;
   function render() {
     if (!box) return;
-    const list = load().sort((a, b) => (b.last || 0) - (a.last || 0));
+    const list = ordered(load());
     const syncName = get(SYNC);
     box.hidden = false;
     const head = `<div class="recent-head"><span>${syncName ? '내 기록방 목록' : '최근 연 기록방'}</span>
-      <small>${syncName ? `☁ 모든 기기에서 같은 목록${syncing ? ' · 맞추는 중…' : ''}` : '지금은 이 기기에서 연 이름만 보여요'}</small></div>`;
+      <small>${syncName ? `☁ 모든 기기에서 같은 목록${syncing ? ' · 맞추는 중…' : ''}` : '지금은 이 기기에서 연 이름만 보여요'}${list.length > 1 ? ' · 끌어서 순서 바꾸기' : ''}</small>${loadOrder() && list.length > 1 ? '<button type="button" class="recent-link" data-act="resetorder">최근 순으로</button>' : ''}</div>`;
     const items = list.length ? `<ul class="recent-list">${list.map((r, i) => `
-        <li><button type="button" class="recent-open" data-i="${i}" aria-label="${esc(r.name)} 기록방 열기">
+        <li data-name="${esc(r.name)}"><span class="recent-grip" aria-hidden="true" title="끌어서 순서 바꾸기">⋮⋮</span><button type="button" class="recent-open" data-i="${i}" aria-label="${esc(r.name)} 기록방 열기">
               <b>${esc(r.name)}</b>
               <small>${r.sites.map((s) => `<span class="recent-tag">${esc(s)}</span>`).join('')}${when(r.last) ? `<span>${when(r.last)}</span>` : ''}</small>
             </button>
@@ -186,11 +203,72 @@
     box._list = list;
   }
 
+  /* ---------- 끌어서 순서 바꾸기 (마우스: 칸 아무 데나 / 터치: ⋮⋮ 손잡이) ---------- */
+  let drag = null, dragJustEnded = false;
+  box?.addEventListener('pointerdown', (e) => {
+    const li = e.target.closest('.recent-list li'); if (!li || e.button > 0) return;
+    if (e.target.closest('.recent-del')) return;
+    const grip = e.target.closest('.recent-grip');
+    if (e.pointerType !== 'mouse' && !grip) return;          // 터치는 손잡이로만 (화면 스크롤 방해 안 하게)
+    drag = { li, x: e.clientX, y: e.clientY, id: e.pointerId, on: false };
+    if (grip) { e.preventDefault(); start(); }
+  });
+  function start() {
+    drag.on = true; drag.li.classList.add('dragging'); box.classList.add('sorting');
+    try { drag.li.setPointerCapture(drag.id); } catch {}
+  }
+  window.addEventListener('pointermove', (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    if (!drag.on) { if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 6) return; start(); }
+    e.preventDefault();
+    const ul = drag.li.parentElement;
+    let best = null, bd = Infinity;
+    for (const o of ul.children) {
+      if (o === drag.li) continue;
+      const r = o.getBoundingClientRect(), d = Math.hypot(e.clientX - (r.left + r.width / 2), e.clientY - (r.top + r.height / 2));
+      if (d < bd) { bd = d; best = o; }
+    }
+    if (!best) return;
+    const r = best.getBoundingClientRect();
+    const kids = [...ul.children].filter((o) => o !== drag.li);
+    const multiCol = kids.length > 1 && Math.abs(kids[0].getBoundingClientRect().top - kids[1].getBoundingClientRect().top) < 5;
+    const sameRow = multiCol && e.clientY >= r.top && e.clientY <= r.bottom;
+    const after = sameRow ? e.clientX > r.left + r.width / 2 : e.clientY > r.top + r.height / 2;
+    const ref = after ? best.nextSibling : best;
+    if (ref !== drag.li && ref !== drag.li.nextSibling) ul.insertBefore(drag.li, ref);
+    else if (!after && best.nextSibling === drag.li) ul.insertBefore(drag.li, best);
+  }, { passive: false });
+  function end(e) {
+    if (!drag || (e && e.pointerId !== drag.id)) return;
+    const d = drag; drag = null;
+    if (!d.on) return;
+    d.li.classList.remove('dragging'); box.classList.remove('sorting');
+    dragJustEnded = true; setTimeout(() => { dragJustEnded = false; }, 50);
+    const names = [...d.li.parentElement.children].map((li) => li.dataset.name);
+    const before = (box._list || []).map((r) => r.name);
+    if (names.join('\n') !== before.join('\n')) { setOrder(names); render(); sync(); }
+  }
+  window.addEventListener('pointerup', end);
+  window.addEventListener('pointercancel', end);
+  // 끌기용 모양 (plan·year 공용이라 여기서 넣음)
+  if (box && !document.getElementById('recent-drag-css')) {
+    const st = document.createElement('style'); st.id = 'recent-drag-css';
+    st.textContent = `.recent-list li{position:relative}
+.recent-grip{flex:0 0 22px;display:flex;align-items:center;justify-content:center;color:#B7BDCE;font-size:13px;letter-spacing:-3px;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}
+.recent-list li:hover .recent-grip{color:#6A6F8E}
+#recent-rooms.sorting,#recent-rooms.sorting *{cursor:grabbing!important;user-select:none;-webkit-user-select:none}
+.recent-list li.dragging{z-index:2;border-color:#2340E8!important;box-shadow:0 8px 24px rgba(35,64,232,.22);background:#F5F7FF!important;transform:scale(1.02)}
+@media(max-width:640px){.recent-grip{flex-basis:34px;font-size:15px}}`;
+    document.head.appendChild(st);
+  }
+
   box?.addEventListener('click', (e) => {
+    if (dragJustEnded) { e.preventDefault(); e.stopPropagation(); return; }
     const act = e.target.closest('[data-act]')?.dataset.act;
     if (act === 'setup') { showSetup = true; render(); box.querySelector('input[name=n]')?.focus(); return; }
     if (act === 'cancel') { showSetup = false; render(); return; }
     if (act === 'resync') { sync(); render(); return; }
+    if (act === 'resetorder') { set(ORDER, JSON.stringify({ names: [], at: Date.now() })); render(); sync(); return; }
     if (act === 'off') {
       if (!confirm('이 기기에서 목록 동기화를 끌까요?\n목록은 이 기기에 그대로 남고, 서버의 목록도 지워지지 않아요.')) return;
       del(SYNC); syncMsg = ''; render(); return;
