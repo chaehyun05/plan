@@ -221,7 +221,48 @@
     await sync();
   });
 
-  window.MyRooms = { remember, forget, dropSite, render, sync };
+  /* ---------- 지워진 기록방 정리 ----------
+     목록의 이름마다 서버에 실제로 기록이 있는지 확인해서, plan·year 어디에도 기록이 없으면 목록에서 뺌
+     (다른 기기에서 지웠거나, 예전에 지운 기록방도 여기서 정리됨) */
+  const SALTS = { plan: 'myplan-room-v1:', mplan: 'myplan-room-v1:', year: 'myplan-year-v1:' };
+  const CHECKED = 'myplan-recent-checked';
+  async function roomKey(salt, name) {
+    const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(salt + name));
+    return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
+  }
+  async function exists(salt, name) {
+    const row = await rpc('read_shared_planner', { p_key: await roomKey(salt, name) });
+    return !!(row && !row.cleared && row.payload && Object.values(row.payload).some((v) => v != null));
+  }
+  let verifying = false;
+  async function verify() {
+    if (verifying || !cfg().url) return;
+    verifying = true;
+    try {
+      let checked = {}; try { checked = JSON.parse(sessionStorage.getItem(CHECKED) || '{}') || {}; } catch {}
+      const open = new Set([get('myplan-room-name'), get('myyear-room-name')].filter(Boolean));
+      const todo = load().filter((r) => !checked[r.name] && !open.has(r.name) && Date.now() - (r.last || 0) > 120000);
+      let changed = false;
+      const work = todo.map((r) => async () => {
+        const sites = [...new Set(r.sites.map((x) => SITE_LABEL[x] || x))].filter((x) => SALTS[x]);
+        if (!sites.length) sites.push('plan', 'year');
+        const found = [];
+        for (const x of sites) if (await exists(SALTS[x], r.name)) found.push(x);   // 실패하면 throw → 그대로 둠
+        checked[r.name] = 1;
+        if (!found.length) { const gone = loadGone(); gone[r.name] = Date.now(); save(load().filter((v) => v.name !== r.name), gone); changed = true; }
+        else if (found.length < r.sites.length) {
+          const list = load(), it = list.find((v) => v.name === r.name);
+          if (it) { it.sites = found; save(list); changed = true; }
+        }
+      });
+      // 4개씩 나눠서 확인
+      for (let i = 0; i < work.length; i += 4) await Promise.all(work.slice(i, i + 4).map((f) => f().catch(() => {})));
+      try { sessionStorage.setItem(CHECKED, JSON.stringify(checked)); } catch {}
+      if (changed) { render(); sync(); }
+    } finally { verifying = false; }
+  }
+
+  window.MyRooms = { remember, forget, dropSite, render, sync, verify };
   render();
-  sync();
+  sync().then(verify, verify);
 })();
