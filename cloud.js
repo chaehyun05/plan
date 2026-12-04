@@ -133,4 +133,22 @@ $('ren-form').onsubmit=async e=>{e.preventDefault();const R=window.MyRooms,oldN=
   $('ren-dialog').close();dirty=false;loaded=false;try{localStorage.removeItem('room-cache-'+roomKey);}catch(_){}await leaveFor(newN);
  }catch(x){err('바꾸지 못했어요: '+reason(x));}finally{btn.disabled=false;}};
 try{const m=sessionStorage.getItem('myplan-renamed');if(m){sessionStorage.removeItem('myplan-renamed');setTimeout(()=>status(m),1500);}}catch(_){}
+
+/* 날짜·달 칸: 연도를 4자리까지만 (브라우저 기본은 6자리까지 쳐짐) */
+(() => {
+  const fix = (el) => {
+    if (!el || el.dataset.yfix) return; el.dataset.yfix = '1';
+    if (el.type === 'month') { if (!el.min) el.min = '2000-01'; if (!el.max) el.max = '2099-12'; }
+    else if (el.type === 'date') { if (!el.min) el.min = '2000-01-01'; if (!el.max) el.max = '2099-12-31'; }
+  };
+  const all = (root) => root.querySelectorAll?.('input[type=date], input[type=month]').forEach(fix);
+  all(document);
+  new MutationObserver((ms) => { for (const m of ms) for (const n of m.addedNodes) if (n.nodeType === 1) { if (n.matches?.('input[type=date], input[type=month]')) fix(n); all(n); } }).observe(document.documentElement, { childList: true, subtree: true });
+  // 그래도 이상한 연도가 들어가면 비우고 알려 줌
+  document.addEventListener('change', (e) => {
+    const el = e.target; if (!el.matches?.('input[type=date], input[type=month]') || !el.value) return;
+    const y = Number(el.value.slice(0, 4));
+    if (!(y >= 2000 && y <= 2099) || el.value.length > (el.type === 'month' ? 7 : 10)) { el.value = ''; el.dispatchEvent(new Event('input', { bubbles: true })); ((t)=>status(t))('연도는 2000~2099년 사이 4자리로 넣어 주세요'); }
+  }, true);
+})();
 })();
