@@ -468,7 +468,27 @@
     render(); sync();
   }
 
-  window.MyRooms = { remember, forget, dropSite, render, sync, verify, rename, moveRoom, nameFree, roomExists };
+  // 다른 사이트(plan↔year)의 같은 이름 기록방 지우기 — 삭제 비밀번호 필요
+  async function deleteRoom(site2, name, password) {
+    const k = await roomKey(SALTS[site2], name);
+    const row = await rpc('read_shared_planner', { p_key: k });
+    if (!hasData(row)) return false;
+    await rpc('delete_shared_planner', { p_key: k, p_password: password, p_expected: row.revision });
+    try { localStorage.removeItem('room-cache-' + k); localStorage.removeItem('myyear-cache-' + k); } catch {}
+    // 이 기기에서 그 기록방이 열려 있던 흔적도 정리 (다시 열 때 옛 내용이 올라가지 않게)
+    try {
+      if (site2 === 'year') {
+        if (get('myyear-room-name') === name) { del('myyear-room-name'); del('myyear-data-v1'); }
+        const t = JSON.parse(get('myyear-open-tabs') || '[]'); if (Array.isArray(t)) set('myyear-open-tabs', JSON.stringify(t.filter((x) => x !== name)));
+      } else {
+        if (get('myplan-room-name') === name) { del('myplan-room-name'); for (const x of ['myplan-data-v2', 'myplan-data-v1', 'myplan-meals-v1', 'myplan-habits-v1', 'myplan-routine-v1', 'myplan-ledger-v1']) del(x); }
+        const t = JSON.parse(get('myplan-open-tabs') || '[]'); if (Array.isArray(t)) set('myplan-open-tabs', JSON.stringify(t.filter((x) => x !== name)));
+      }
+    } catch {}
+    return true;
+  }
+
+  window.MyRooms = { remember, forget, dropSite, render, sync, verify, rename, moveRoom, nameFree, roomExists, deleteRoom };
   render();
   sync().then(verify, verify);
 })();

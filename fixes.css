@@ -309,3 +309,5 @@ html.m .dup-actions .btn{flex:1}
 
 .ren-also{display:flex!important;flex-direction:row!important;align-items:flex-start;gap:8px;font-weight:500!important;font-size:13.5px;line-height:1.45}
 .ren-also input{margin-top:2px;width:17px;height:17px;padding:0!important}
+.del-also-note{margin:4px 0 8px;font-size:13px;color:#6A6F8E}
+#delete-form .ren-also{margin:4px 0 8px}

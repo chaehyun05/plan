@@ -238,7 +238,7 @@
 <dialog id="ren-dialog" class="dup-dialog"><form id="ren-form"><h2>기록방 이름 바꾸기</h2><p>지금 이름: <b id="ren-old"></b><br>기록은 그대로 새 이름으로 옮겨지고, 옛 이름으로는 더 이상 열리지 않아요. 다른 기기에서는 새 이름으로 열면 돼요.</p><label>새 이름<input id="ren-name" type="text" minlength="2" maxlength="80" autocomplete="off" required></label><label class="ren-also"><input type="checkbox" id="ren-also" checked> 같은 이름의 <b>YEAR</b> 기록방이 있으면 같이 바꾸기</label><p id="ren-error" class="form-error" role="alert"></p><div class="dup-actions"><button type="button" class="btn" id="ren-cancel">취소</button><button type="submit" class="btn primary" id="ren-submit">이름 바꾸기</button></div></form></dialog>
 <dialog id="dup-dialog" class="dup-dialog"><form id="dup-form"><h2>기록방 복제</h2><p><b id="dup-src"></b> 기록방의 계획·식단·습관·루틴·가계부를 전부 그대로 복사해서 새 기록방을 만들고 탭으로 열어요. 원래 기록방은 그대로 남아요.</p><label>새 기록방 이름<input id="dup-name" type="text" minlength="2" maxlength="80" autocomplete="off" required></label><p id="dup-error" class="form-error" role="alert"></p><div class="dup-actions"><button type="button" class="btn" id="dup-cancel">취소</button><button type="submit" class="btn primary">복제하고 열기</button></div></form></dialog>
 <dialog id="delete-dialog" style="max-width:380px;width:85%;border:1px solid #dce1ee;border-radius:16px;padding:24px">
-<form id="delete-form"><h2>기록방 완전 삭제</h2><p>현재 방의 계획·식단·메뉴·투두·만다라트를 모두 지웁니다. 복구할 수 없으니 필요한 내용은 먼저 백업하세요.</p><label>삭제 비밀번호<input id="delete-password" type="password" inputmode="numeric" autocomplete="off" required aria-label="삭제 비밀번호" style="display:block;padding:12px;margin:12px 0"></label><p id="delete-error" role="alert"></p><button type="submit" class="btn danger">삭제 확인</button> <button type="button" id="delete-cancel" class="btn">취소</button></form></dialog>
+<form id="delete-form"><h2>기록방 완전 삭제</h2><p>현재 방의 계획·식단·메뉴·투두·만다라트를 모두 지웁니다. 복구할 수 없으니 필요한 내용은 먼저 백업하세요.</p><label>삭제 비밀번호<input id="delete-password" type="password" inputmode="numeric" autocomplete="off" required aria-label="삭제 비밀번호" style="display:block;padding:12px;margin:12px 0"></label><p id="delete-also-note" class="del-also-note">같은 이름의 YEAR 기록방이 있는지 확인하는 중…</p><label class="ren-also" id="delete-also-wrap" hidden><input type="checkbox" id="delete-also"> 같은 이름의 <b>YEAR</b> 기록방도 같이 지우기 <small>(연도 계획·할 일·시험·돈 계획 전부)</small></label><p id="delete-error" role="alert"></p><button type="submit" class="btn danger">삭제 확인</button> <button type="button" id="delete-cancel" class="btn">취소</button></form></dialog>
 
   <!-- 팝업 -->
   <div class="modal-backdrop hidden" id="modal">
@@ -259,8 +259,8 @@
 window.setTimeout(function(){if(!window.myPlanCloudBooted)document.getElementById('cloud-status').textContent='연결 코드를 불러오지 못했습니다. GitHub에 cloud.js와 supabase-config.js가 함께 올라갔는지 확인하고 페이지를 새로고침하세요.';},6000);
 </script>
 <script src="supabase-config.js?v=20261104days13"></script>
-<script src="rooms.js?v=10"></script>
-<script src="cloud.js?v=ren1"></script>
+<script src="rooms.js?v=11"></script>
+<script src="cloud.js?v=del2"></script>
 <script>window.addEventListener('message',function(e){const frame=document.getElementById('habit-frame');if(frame&&e.origin===location.origin&&e.source===frame.contentWindow&&e.data?.type==='myplan-habits-height'&&Number.isFinite(e.data.height)){frame.style.height=Math.min(20000,Math.max(300,e.data.height))+'px';}});
 window.addEventListener('message',function(e){const frame=document.getElementById('routine-frame');if(frame&&e.origin===location.origin&&e.source===frame.contentWindow&&e.data?.type==='myplan-routine-height'&&Number.isFinite(e.data.height)){frame.style.height=Math.min(20000,Math.max(300,e.data.height))+'px';}});</script>
 </body>
