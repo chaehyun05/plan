@@ -1265,6 +1265,58 @@ gridEl.addEventListener('click', (e) => {
   showPicked();
 });
 
+// ===== 일정을 마우스로 끌어서 다른 요일·시간으로 옮기기 (30분 단위) =====
+// 여러 개를 골라 둔 상태(Shift+클릭·우클릭 상자)에서 그중 하나를 끌면 같이 옮겨져요
+let mdrag = null, mdragClick = false;
+gridEl.addEventListener('pointerdown', (e) => {
+  if (e.pointerType === 'touch' || e.button !== 0) return;
+  const block = e.target.closest('.block'); if (!block) return;
+  const id = block.dataset.id;
+  const ids = picked.has(id) && picked.size > 1 ? [...picked] : [id];
+  const items = ids.map((i) => plans.find((x) => x.id === i)).filter(Boolean);
+  if (!items.length) return;
+  e.preventDefault();
+  const rects = [...gridEl.querySelectorAll('.g-day')].map((c) => c.getBoundingClientRect());
+  mdrag = { rects, a: cellAt(e, rects), x0: e.clientX, y0: e.clientY, moved: false, orig: items.map((p) => ({ p, day: p.day, start: p.start, end: p.end })) };
+});
+function mdragApply(dd, ds) {
+  for (const o of mdrag.orig) {
+    const dur = o.end - o.start;
+    const start = Math.min(Math.max(0, o.start + ds * SLOT), DAY_MIN - SLOT);
+    o.p.day = Math.min(6, Math.max(0, o.day + dd));
+    o.p.start = start; o.p.end = start + dur;
+  }
+}
+document.addEventListener('pointermove', (e) => {
+  if (!mdrag) return;
+  if (!mdrag.moved && Math.hypot(e.clientX - mdrag.x0, e.clientY - mdrag.y0) < 6) return;
+  mdrag.moved = true;
+  const c = cellAt(e, mdrag.rects);
+  const dd = c.day - mdrag.a.day, ds = c.slot - mdrag.a.slot;
+  if (dd === mdrag.dd && ds === mdrag.ds) return;
+  mdrag.dd = dd; mdrag.ds = ds;
+  mdragApply(dd, ds);
+  render();
+  gridEl.classList.add('moving');
+  mdrag.orig.forEach((o) => gridEl.querySelector(`.block[data-id="${o.p.id}"]`)?.classList.add('dragging'));
+});
+document.addEventListener('pointerup', () => {
+  if (!mdrag) return;
+  const d = mdrag; mdrag = null; gridEl.classList.remove('moving');
+  if (!d.moved) return;                         // 그냥 누른 것 → 원래대로 선택
+  mdragClick = true; setTimeout(() => { mdragClick = false; }, 300);
+  if (!d.dd && !d.ds) { render(); return; }
+  // 되돌리기용으로 원래 자리를 먼저 기억
+  const now = d.orig.map((o) => ({ day: o.p.day, start: o.p.start, end: o.p.end }));
+  d.orig.forEach((o) => { o.p.day = o.day; o.p.start = o.start; o.p.end = o.end; });
+  remember();
+  d.orig.forEach((o, i) => Object.assign(o.p, now[i]));
+  saveData(); render();
+  const p = d.orig[0].p;
+  toast(d.orig.length > 1 ? `${d.orig.length}개 일정을 옮겼어요.` : `${SHORT[p.day]} ${shortRange(p)}로 옮겼어요.`);
+});
+gridEl.addEventListener('click', (e) => { if (mdragClick && e.target.closest('.block')) { e.stopImmediatePropagation(); e.preventDefault(); } }, true);
+
 // ===== 우클릭한 채 끌기 → 상자에 닿은 일정 모두 선택 =====
 let rsel = null, suppressCtx = false;
 function lassoRect(r) {

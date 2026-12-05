@@ -583,3 +583,7 @@ body.auth-ready .cloud-bar{display:none!important;}
 body:not(.auth-ready) #top-page-tools{display:none!important;}
 #top-page-tools .page-tools{margin:0 0 12px;justify-content:flex-end;}
 #top-page-tools [hidden]{display:none!important;}
+/* 일정 끌어서 옮기기 */
+@media (hover:hover){ .block{cursor:grab} }
+#grid.moving, #grid.moving .block{cursor:grabbing}
+.block.dragging{outline:2px dashed #2340E8;outline-offset:1px;opacity:.85}
