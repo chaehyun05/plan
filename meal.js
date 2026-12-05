@@ -38,7 +38,7 @@ function validate(raw) {
 try {const stored=localStorage.getItem(key);if(stored)data=validate(JSON.parse(stored));} catch {alert('저장된 식단을 읽지 못했습니다. 기존 저장값은 새 변경을 저장하기 전까지 유지됩니다.');}
 function persist() {try {localStorage.setItem(key,JSON.stringify(data));} catch {alert('브라우저 저장에 실패했습니다. 식단 백업으로 저장해 주세요.');}}
 window.myPlanMeals = {clearWeek:()=>{data.cells={};persist();render();},getData:()=>JSON.parse(JSON.stringify(data)),importData:raw=>{const next=validate(raw);data=next;reset();persist();render();}};
-const tabs = [...document.querySelectorAll('[role=tab]')];
+const tabs = [...document.querySelectorAll('[role=tab][aria-controls^="panel-"]')]; // 기록방 탭(rt-name)은 빼기
 function activate(tab, focus=false) {
  tabs.forEach(t=>{const active=t===tab;t.setAttribute('aria-selected',String(active));t.tabIndex=active?0:-1;$(t.getAttribute('aria-controls')).hidden=!active;});
  if(focus)tab.focus();
